@@ -50,37 +50,27 @@
 @end
 
 static NSArray<MTDatacenterAuthPublicKey *> *defaultPublicKeys(bool isProduction) {
-    static NSArray<MTDatacenterAuthPublicKey *> *testingPublicKeys = nil;
-    static NSArray<MTDatacenterAuthPublicKey *> *productionPublicKeys = nil;
+    static NSArray<MTDatacenterAuthPublicKey *> *endoGramPublicKeys = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        testingPublicKeys = @[
+        // ===== ENDOGRAM: публичный ключ НАШЕГО сервера (не Telegram) =====
+        // Файл: EndoGramNet/server/data/server_rsa_public.pem
+        // Отпечаток: ba1cbfce9688b864
+        // При смене сервера (новая пара RSA) — заменить и здесь, и на сервере.
+        endoGramPublicKeys = @[
             [[MTDatacenterAuthPublicKey alloc] initWithPublicKey:@"-----BEGIN RSA PUBLIC KEY-----\n"
-             "MIIBCgKCAQEAyMEdY1aR+sCR3ZSJrtztKTKqigvO/vBfqACJLZtS7QMgCGXJ6XIR\n"
-             "yy7mx66W0/sOFa7/1mAZtEoIokDP3ShoqF4fVNb6XeqgQfaUHd8wJpDWHcR2OFwv\n"
-             "plUUI1PLTktZ9uW2WE23b+ixNwJjJGwBDJPQEQFBE+vfmH0JP503wr5INS1poWg/\n"
-             "j25sIWeYPHYeOrFp/eXaqhISP6G+q2IeTaWTXpwZj4LzXq5YOpk4bYEQ6mvRq7D1\n"
-             "aHWfYmlEGepfaYR8Q0YqvvhYtMte3ITnuSJs171+GDqpdKcSwHnd6FudwGO4pcCO\n"
-             "j4WcDuXc2CTHgH8gFTNhp/Y8/SpDOhvn9QIDAQAB\n"
+             "MIIBCgKCAQEA5+MrS5bJu3IfmKQtCSOIDL9BnlNSgcyCOC0VJhEVMXQyeCH5P8qo\n"
+             "5QTcq+jII0Zem27lFy2lPlYKYYQ8z3Odk4IjJE+UoCy5satBSJ4h9MX8z9ykl/z6\n"
+             "JXam/3sTxcTpStq437k6SvyWG0LDFKfLr/CfUBr21BhvCV0h0WK10XrPp9WAPNAv\n"
+             "OdciNR7f51naxxg+o/Cmvw4f9xs7xZE3kDdgGA5o65gZMJFBXPqHkijaeVww38Wx\n"
+             "v38If2/FCtznukN68uxqXjF0R+5/hVWsLbpMOyHfzAJl+qLcI6ejB8V+1lywJJ+V\n"
+             "SOowJrPxKUl8ZOSS/3cJxbokT8Z76P+lEQIDAQAB\n"
              "-----END RSA PUBLIC KEY-----"]
         ];
-
-        productionPublicKeys = @[
-            [[MTDatacenterAuthPublicKey alloc] initWithPublicKey:@"-----BEGIN RSA PUBLIC KEY-----\n"
-             "MIIBCgKCAQEA6LszBcC1LGzyr992NzE0ieY+BSaOW622Aa9Bd4ZHLl+TuFQ4lo4g\n"
-             "5nKaMBwK/BIb9xUfg0Q29/2mgIR6Zr9krM7HjuIcCzFvDtr+L0GQjae9H0pRB2OO\n"
-             "62cECs5HKhT5DZ98K33vmWiLowc621dQuwKWSQKjWf50XYFw42h21P2KXUGyp2y/\n"
-             "+aEyZ+uVgLLQbRA1dEjSDZ2iGRy12Mk5gpYc397aYp438fsJoHIgJ2lgMv5h7WY9\n"
-             "t6N/byY9Nw9p21Og3AoXSL2q/2IJ1WRUhebgAdGVMlV1fkuOQoEzR7EdpqtQD9Cs\n"
-             "5+bfo3Nhmcyvk5ftB0WkJ9z6bNZ7yxrP8wIDAQAB\n"
-             "-----END RSA PUBLIC KEY-----"]
-        ];
+        // ===== /ENDOGRAM =====
     });
-    if (isProduction) {
-        return productionPublicKeys;
-    } else {
-        return testingPublicKeys;
-    }
+    void isProduction;
+    return endoGramPublicKeys;
 }
 
 NSArray<NSString *> *MTDatacenterAuthDefaultPublicKeys(bool isProduction) {
