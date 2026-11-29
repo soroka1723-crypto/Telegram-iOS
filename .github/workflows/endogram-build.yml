@@ -1,0 +1,104 @@
+name: EndoGram — сборка IPA (свой Telegram на своём сервере)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [endogram]
+
+concurrency:
+  group: endogram-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Xcode 27.1 по умолчанию — ровно та версия, которую требует репозиторий (versions.json)
+    runs-on: xcode-27
+    timeout-minutes: 350
+    env:
+      ENDOGRAM_SERVER_HOST: 192.168.0.13
+      ENDOGRAM_SERVER_PORT: 8443
+    steps:
+      - name: Диск и окружение (диагностика)
+        run: |
+          echo "=== runner ==="; sw_vers; df -h / | tail -2
+          echo "=== Xcode ==="; xcodebuild -version
+          echo "=== python ==="; python3 --version
+
+      - name: Освободить место на диске
+        run: |
+          # macOS-раннеры содержат много ненужного для сборки
+          sudo rm -rf /Library/Developer/CoreSimulator || true
+          sudo rm -rf ~/Library/Developer/CoreSimulator || true
+          sudo rm -rf /Applications/Xcode_27.0.app /Applications/Xcode_27.2.app || true
+          sudo xcodebuild -downloadAllPlatforms 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP"/* 2>/dev/null || true
+          df -h / | tail -2
+
+      - name: Checkout с сабмодулями
+        uses: actions/checkout@v4
+        with:
+          ref: endogram
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Bazel 9.2.0 (версия из versions.json)
+        run: |
+          set -euo pipefail
+          URL="https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64"
+          EXPECTED="dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6"
+          curl -fsSL -o /tmp/bazel "$URL"
+          ACTUAL=$(shasum -a 256 /tmp/bazel | cut -d' ' -f1)
+          echo "bazel sha256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then echo "::error::checksum mismatch"; exit 1; fi
+          chmod +x /tmp/bazel
+          sudo mv /tmp/bazel /usr/local/bin/bazel
+          bazel --version
+
+      - name: Сборка EndoGram
+        run: |
+          set -euo pipefail
+          echo "=== конфиг сервера, вшитый в клиент ==="
+          grep -A3 'ENDOGRAM' submodules/TelegramCore/Sources/Network/EndoGramServerConfig.swift | head -20
+          echo "=== диск перед сборкой ==="; df -h / | tail -1
+          python3 build-system/Make/Make.py --overrideXcodeVersion \
+            --cacheDir ~/telegram-bazel-cache build \
+            --configurationPath build-system/endogram-configuration.json \
+            --xcodeManagedCodesigning \
+            --buildNumber=1 \
+            --configuration=release_arm64
+
+      - name: Найти IPA и проверить bundle id
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "=== диск после сборки ==="; df -h / | tail -1
+          echo "=== артефакты bazel ==="; ls -la bazel-bin/Telegram/ 2>/dev/null | head -20 || echo "нет bazel-bin/Telegram"
+          IPA=$(ls bazel-bin/Telegram/Telegram.ipa 2>/dev/null || true)
+          if [ -z "$IPA" ]; then echo "::error::IPA не собран"; exit 1; fi
+          echo "IPA: $IPA ($(du -h "$IPA" | cut -f1))"
+          # Подпись/бандл: распакуем Info.plist и покажем bundle id + отображаемое имя
+          WORK=$(mktemp -d)
+          unzip -q -o "$IPA" -d "$WORK" || true
+          APP=$(ls -d "$WORK"/Payload/*.app 2>/dev/null | head -1)
+          echo "APP: $APP"
+          if [ -n "$APP" ]; then
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" || true
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist" || true
+          fi
+
+      - name: Загрузить IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EndoGram-unsigned.ipa
+          path: bazel-bin/Telegram/Telegram.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Логи при неудаче
+        if: failure()
+        run: |
+          echo "=== последние строки сборки (bazel) ==="
+          find . -name '*.log' -newermt '-6 hours' 2>/dev/null | head -5
+          bazel info release 2>/dev/null || true
+          df -h / | tail -2
