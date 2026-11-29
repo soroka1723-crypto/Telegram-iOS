@@ -26,11 +26,9 @@ jobs:
 
       - name: Освободить место на диске
         run: |
-          # macOS-раннеры содержат много ненужного для сборки
           sudo rm -rf /Library/Developer/CoreSimulator || true
           sudo rm -rf ~/Library/Developer/CoreSimulator || true
           sudo rm -rf /Applications/Xcode_27.0.app /Applications/Xcode_27.2.app || true
-          sudo xcodebuild -downloadAllPlatforms 2>/dev/null || true
           rm -rf "$RUNNER_TEMP"/* 2>/dev/null || true
           df -h / | tail -2
 
