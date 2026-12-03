@@ -613,10 +613,9 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             
             // ===== ENDOGRAM: наш приватный сервер вместо дата-центров Telegram =====
             // IP этого ПК в локальной сети + порт нашего MTProto-сервера.
-            // Для симулятора можно указать "127.0.0.1", для реального устройства — LAN-IP.
+            // Задаётся в EndoGramServerConfig.swift (127.0.0.1 для симулятора).
             let endogramServerHost = EndoGramServerConfig.host
             let endogramServerPort = EndoGramServerConfig.port
-            let endogramAddress = MTDatacenterAddress(ip: endogramServerHost, port: UInt16(endogramServerPort), preferForMedia: false, restrictToTcp: false, cdn: false, preferForProxy: false, secret: nil)
             // Все ДЦ ведём на один сервер: у нас один «дата-центр»
             seedAddressList = [
                 1: [endogramServerHost],

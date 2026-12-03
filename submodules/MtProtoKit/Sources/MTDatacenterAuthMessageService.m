@@ -69,7 +69,7 @@ static NSArray<MTDatacenterAuthPublicKey *> *defaultPublicKeys(bool isProduction
         ];
         // ===== /ENDOGRAM =====
     });
-    void isProduction;
+    (void)isProduction;
     return endoGramPublicKeys;
 }
 
