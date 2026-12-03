@@ -80,7 +80,7 @@ jobs:
           security find-identity -v -p codesigning || true
           security list-keychains
 
-- name: Provisioning-профиль под gram.endogram
+      - name: Provisioning-профиль под gram.endogram
         run: |
           set -euo pipefail
           CERTS=build-system/fake-codesigning/certs
