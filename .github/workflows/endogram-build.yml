@@ -14,22 +14,29 @@ jobs:
     # Xcode 27.1 по умолчанию — ровно та версия, которую требует репозиторий (versions.json)
     runs-on: xcode-27
     timeout-minutes: 350
-    env:
-      ENDOGRAM_SERVER_HOST: 192.168.0.13
-      ENDOGRAM_SERVER_PORT: 8443
     steps:
-      - name: Диск и окружение (диагностика)
+      - name: Диагностика окружения
         run: |
-          echo "=== runner ==="; sw_vers; df -h / | tail -2
+          echo "=== runner ==="; sw_vers
           echo "=== Xcode ==="; xcodebuild -version
           echo "=== python ==="; python3 --version
+          echo "=== диск ==="; df -h / | tail -2
+          echo "=== Xcode в системе ==="; ls -d /Applications/Xcode*.app
 
-      - name: Освободить место на диске
+      - name: Освободить место под сборку
         run: |
-          sudo rm -rf /Library/Developer/CoreSimulator || true
-          sudo rm -rf ~/Library/Developer/CoreSimulator || true
-          sudo rm -rf /Applications/Xcode_27.0.app /Applications/Xcode_27.2.app || true
+          set -uo pipefail
+          # оставляем только Xcode 27.1 (нужен versions.json), остальные удаляем
+          for d in /Applications/Xcode*.app; do
+            case "$d" in
+              */Xcode_27.1.app|*/Xcode.app) echo "keep $d" ;;
+              *) echo "remove $d"; sudo rm -rf "$d" || true ;;
+            esac
+          done
+          sudo rm -rf /Library/Developer/CoreSimulator ~/Library/Developer/CoreSimulator || true
+          sudo rm -rf ~/Library/Developer/Xcode/DerivedData || true
           rm -rf "$RUNNER_TEMP"/* 2>/dev/null || true
+          sudo xcrun simctl delete all 2>/dev/null || true
           df -h / | tail -2
 
       - name: Checkout с сабмодулями
@@ -39,26 +46,32 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Bazel 9.2.0 (версия из versions.json)
+      - name: Bazel 9.2.0 (версия и sha256 из versions.json)
         run: |
           set -euo pipefail
-          URL="https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64"
+          mkdir -p build-input
+          NAME="bazel-9.2.0-darwin-arm64"
           EXPECTED="dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6"
-          curl -fsSL -o /tmp/bazel "$URL"
-          ACTUAL=$(shasum -a 256 /tmp/bazel | cut -d' ' -f1)
-          echo "bazel sha256: $ACTUAL"
-          if [ "$ACTUAL" != "$EXPECTED" ]; then echo "::error::checksum mismatch"; exit 1; fi
-          chmod +x /tmp/bazel
-          sudo mv /tmp/bazel /usr/local/bin/bazel
-          bazel --version
+          curl -fsSL -o "build-input/$NAME" "https://github.com/bazelbuild/bazel/releases/download/9.2.0/$NAME"
+          ACTUAL=$(shasum -a 256 "build-input/$NAME" | cut -d' ' -f1)
+          echo "sha256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then echo "::error::неожиданный sha256 Bazel"; exit 1; fi
+          chmod +x "build-input/$NAME"
+          # Make.py ищет Bazel именно здесь; проверяем, что версия совпадает с versions.json
+          echo "версия скачанного Bazel: $("./build-input/$NAME" --version)"
+          df -h / | tail -1
 
       - name: Сборка EndoGram
         run: |
           set -euo pipefail
           echo "=== конфиг сервера, вшитый в клиент ==="
-          grep -A3 'ENDOGRAM' submodules/TelegramCore/Sources/Network/EndoGramServerConfig.swift | head -20
+          grep -n 'host\|port' submodules/TelegramCore/Sources/Network/EndoGramServerConfig.swift | head -12 || true
+          echo "=== bundle id в конфиге сборки ==="
+          grep bundle_id build-system/endogram-configuration.json || true
+          echo "=== RSA-ключ сервера в клиенте ==="
+          grep -c 'MIIBCgKCAQEA' submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m || true
           echo "=== диск перед сборкой ==="; df -h / | tail -1
-          python3 build-system/Make/Make.py --overrideXcodeVersion \
+          python3 build-system/Make/Make.py --overrideXcodeVersion --overrideBazelVersion \
             --cacheDir ~/telegram-bazel-cache build \
             --configurationPath build-system/endogram-configuration.json \
             --xcodeManagedCodesigning \
@@ -74,7 +87,6 @@ jobs:
           IPA=$(ls bazel-bin/Telegram/Telegram.ipa 2>/dev/null || true)
           if [ -z "$IPA" ]; then echo "::error::IPA не собран"; exit 1; fi
           echo "IPA: $IPA ($(du -h "$IPA" | cut -f1))"
-          # Подпись/бандл: распакуем Info.plist и покажем bundle id + отображаемое имя
           WORK=$(mktemp -d)
           unzip -q -o "$IPA" -d "$WORK" || true
           APP=$(ls -d "$WORK"/Payload/*.app 2>/dev/null | head -1)
@@ -96,7 +108,6 @@ jobs:
       - name: Логи при неудаче
         if: failure()
         run: |
-          echo "=== последние строки сборки (bazel) ==="
-          find . -name '*.log' -newermt '-6 hours' 2>/dev/null | head -5
-          bazel info release 2>/dev/null || true
-          df -h / | tail -2
+          echo "=== диск ==="; df -h / | tail -1
+          echo "=== bazel-bin ==="; ls bazel-bin/ 2>/dev/null | head -20 || true
+          echo "=== build-input ==="; ls -la build-input/ 2>/dev/null | head
