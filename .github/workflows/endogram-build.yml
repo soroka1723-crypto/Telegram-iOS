@@ -89,7 +89,7 @@ jobs:
           openssl smime -inform der -verify -noverify -in "$OUT/profiles/Telegram.mobileprovision" | head -6
           ls -la "$OUT/profiles"
 
-- name: Сборка EndoGram
+      - name: Сборка EndoGram
         run: |
           set -euo pipefail
           echo "=== конфиг сервера, вшитый в клиент ==="
