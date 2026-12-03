@@ -27,3 +27,10 @@ build:macos --strategy=SwiftCompile=worker
 
 common:macos --features=swift.use_global_module_cache
 common:macos --features=oso_prefix_is_pwd
+
+# ===== ENDOGRAM =====
+# Неподписанная сборка без расширений: иначе BUILD требует реальные
+# .mobileprovision для Share/Notification/Widget/Intents/BroadcastUpload.
+# IPA ставится через AltStore/SideStore без подписи.
+build --//Telegram:disableExtensions
+build --//Telegram:disableProvisioningProfiles

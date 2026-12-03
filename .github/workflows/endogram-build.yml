@@ -71,13 +71,12 @@ jobs:
           echo "=== RSA-ключ сервера в клиенте ==="
           grep -c 'MIIBCgKCAQEA' submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m || true
           echo "=== диск перед сборкой ==="; df -h / | tail -1
-          # disableExtensions + disableProvisioningProfiles: без расширений и без
-          # provisioning-профилей (иначе BUILD требует реальные .mobileprovision)
+          # Флаги disableExtensions/disableProvisioningProfiles заданы в .bazelrc:
+          # сборка без расширений и без provisioning-профилей (неподписанный IPA).
           python3 build-system/Make/Make.py --overrideXcodeVersion --overrideBazelVersion \
             --cacheDir ~/telegram-bazel-cache build \
             --configurationPath build-system/endogram-configuration.json \
             --xcodeManagedCodesigning \
-            --bazelArguments="--//Telegram:disableExtensions --//Telegram:disableProvisioningProfiles" \
             --buildNumber=1 \
             --configuration=release_arm64
 
