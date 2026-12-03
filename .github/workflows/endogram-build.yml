@@ -68,25 +68,37 @@ jobs:
           OUT=build-input/endogram-provisioning
           mkdir -p "$OUT/profiles" "$OUT/certs"
           cp "$CERTS"/* "$OUT/certs/"
-          # Открытый ключ и сертификат из самоподписанного p12 (пустой пароль)
+
+          # CN самоподписанного сертификата = signing identity
           openssl pkcs12 -in "$CERTS/SelfSigned.p12" -passin pass: -nokeys -legacy -out /tmp/cert.pem
-          openssl pkcs12 -in "$CERTS/SelfSigned.p12" -passin pass: -nocerts -legacy -nodes -out /tmp/key.pem
-          # Распаковываем plist шаблона
+          IDENTITY=$(openssl x509 -in /tmp/cert.pem -noout -subject -nameopt multiline | awk -F'= ' '/commonName/{print $2}' | head -1)
+          echo "signing identity: $IDENTITY"
+
+          # plist шаблона
           openssl smime -inform der -verify -noverify \
             -in build-system/fake-codesigning/profiles/Telegram.mobileprovision > /tmp/template.plist
-          # Перекладываем под наш bundle id и продлеваем срок
+          echo "template extracted: $(wc -l < /tmp/template.plist) lines"
+
+          # ребрендинг под наш bundle id + продление срока
           sed -e 's/ph\.telegra\.Telegraph/gram.endogram/g' /tmp/template.plist > /tmp/profile.plist
           plutil -replace CreationDate -date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" /tmp/profile.plist
           plutil -replace ExpirationDate -date "$(date -u -v+2y +%Y-%m-%dT%H:%M:%SZ)" /tmp/profile.plist
-          echo "=== итоговый application-identifier ==="
-          plutil -extract Entitlements.application-identifier raw /tmp/profile.plist
-          echo "=== срок ==="; plutil -extract ExpirationDate raw /tmp/profile.plist
-          # Переподписываем: получаем валидный .mobileprovision
-          openssl cms -binary -sign \
-            -in /tmp/profile.plist -signer /tmp/cert.pem -inkey /tmp/key.pem \
-            -outform DER -out "$OUT/profiles/Telegram.mobileprovision"
-          # Проверка, что Make.py сможет его прочитать
-          openssl smime -inform der -verify -noverify -in "$OUT/profiles/Telegram.mobileprovision" | head -6
+          echo "application-identifier: $(plutil -extract Entitlements.application-identifier raw /tmp/profile.plist)"
+          echo "expires: $(plutil -extract ExpirationDate raw /tmp/profile.plist)"
+
+          # Переподпись через security cms (то же, что делает generate-verification-profiles)
+          KEYCHAIN=endogram-temp.keychain
+          security delete-keychain "$KEYCHAIN" 2>/dev/null || true
+          security create-keychain -p temp123 "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"' | tr '\n' ' ')
+          security unlock-keychain -p temp123 "$KEYCHAIN"
+          security import "$CERTS/SelfSigned.p12" -k "$KEYCHAIN" -P "" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -k temp123 "$KEYCHAIN" || true
+          security cms -S -k "$KEYCHAIN" -N "$IDENTITY" -i /tmp/profile.plist -o "$OUT/profiles/Telegram.mobileprovision"
+          security delete-keychain "$KEYCHAIN" || true
+
+          echo "=== проверка, что Make.py прочитает профиль ==="
+          openssl smime -inform der -verify -noverify -in "$OUT/profiles/Telegram.mobileprovision" | head -4
           ls -la "$OUT/profiles"
 
       - name: Сборка EndoGram
