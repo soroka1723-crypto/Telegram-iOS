@@ -61,7 +61,35 @@ jobs:
           echo "версия скачанного Bazel: $("./build-input/$NAME" --version)"
           df -h / | tail -1
 
-      - name: Сборка EndoGram
+      - name: Provisioning-профиль под gram.endogram
+        run: |
+          set -euo pipefail
+          CERTS=build-system/fake-codesigning/certs
+          OUT=build-input/endogram-provisioning
+          mkdir -p "$OUT/profiles" "$OUT/certs"
+          cp "$CERTS"/* "$OUT/certs/"
+          # Открытый ключ и сертификат из самоподписанного p12 (пустой пароль)
+          openssl pkcs12 -in "$CERTS/SelfSigned.p12" -passin pass: -nokeys -legacy -out /tmp/cert.pem
+          openssl pkcs12 -in "$CERTS/SelfSigned.p12" -passin pass: -nocerts -legacy -nodes -out /tmp/key.pem
+          # Распаковываем plist шаблона
+          openssl smime -inform der -verify -noverify \
+            -in build-system/fake-codesigning/profiles/Telegram.mobileprovision > /tmp/template.plist
+          # Перекладываем под наш bundle id и продлеваем срок
+          sed -e 's/ph\.telegra\.Telegraph/gram.endogram/g' /tmp/template.plist > /tmp/profile.plist
+          plutil -replace CreationDate -date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" /tmp/profile.plist
+          plutil -replace ExpirationDate -date "$(date -u -v+2y +%Y-%m-%dT%H:%M:%SZ)" /tmp/profile.plist
+          echo "=== итоговый application-identifier ==="
+          plutil -extract Entitlements.application-identifier raw /tmp/profile.plist
+          echo "=== срок ==="; plutil -extract ExpirationDate raw /tmp/profile.plist
+          # Переподписываем: получаем валидный .mobileprovision
+          openssl cms -binary -sign \
+            -in /tmp/profile.plist -signer /tmp/cert.pem -inkey /tmp/key.pem \
+            -outform DER -out "$OUT/profiles/Telegram.mobileprovision"
+          # Проверка, что Make.py сможет его прочитать
+          openssl smime -inform der -verify -noverify -in "$OUT/profiles/Telegram.mobileprovision" | head -6
+          ls -la "$OUT/profiles"
+
+- name: Сборка EndoGram
         run: |
           set -euo pipefail
           echo "=== конфиг сервера, вшитый в клиент ==="
@@ -71,12 +99,12 @@ jobs:
           echo "=== RSA-ключ сервера в клиенте ==="
           grep -c 'MIIBCgKCAQEA' submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m || true
           echo "=== диск перед сборкой ==="; df -h / | tail -1
-          # Флаги disableExtensions/disableProvisioningProfiles заданы в .bazelrc:
-          # сборка без расширений и без provisioning-профилей (неподписанный IPA).
+          # Флаги disableExtensions/disableProvisioningProfiles заданы в .bazelrc.
+          # Профиль под gram.endogram готовит предыдущий шаг.
           python3 build-system/Make/Make.py --overrideXcodeVersion --overrideBazelVersion \
             --cacheDir ~/telegram-bazel-cache build \
             --configurationPath build-system/endogram-configuration.json \
-            --xcodeManagedCodesigning \
+            --codesigningInformationPath build-input/endogram-provisioning \
             --buildNumber=1 \
             --configuration=release_arm64
 
